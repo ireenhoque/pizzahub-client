@@ -1,3 +1,4 @@
+import { buildApiUrl } from "@/lib/api-url"
 import { env } from "@/lib/env"
 import type { ApiErrorBody } from "@/types"
 
@@ -63,7 +64,7 @@ export async function apiFetch<T>(
   init: ApiRequestInit = {}
 ): Promise<T> {
   const { body, timeoutMs = 15_000, headers, signal, ...rest } = init
-  const url = `${env.apiBaseUrl}/${path.replace(/^\/+/, "")}`
+  const url = buildApiUrl(env.apiBaseUrl, path)
 
   const timeoutSignal = AbortSignal.timeout(timeoutMs)
   const requestSignal = signal

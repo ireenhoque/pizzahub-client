@@ -41,7 +41,7 @@ function readPublicUrl(
 }
 
 export const env = Object.freeze({
-  /** PizzaHub API base — must be browser-reachable and include `/api`. */
+  /** PizzaHub API base. The client normalizes it to include `/api` once. */
   apiBaseUrl: readPublicUrl(
     "NEXT_PUBLIC_API_BASE_URL",
     process.env.NEXT_PUBLIC_API_BASE_URL,
