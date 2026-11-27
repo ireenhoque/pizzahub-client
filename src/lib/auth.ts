@@ -3,7 +3,7 @@ import { mongodbAdapter } from "better-auth/adapters/mongodb"
 import { jwt } from "better-auth/plugins"
 import { MongoClient } from "mongodb"
 
-import { USER_ROLES } from "@/types"
+import { SIGNUP_ACCOUNT_TYPES, USER_ROLES } from "@/types"
 
 // Server-only Better Auth configuration.
 //
@@ -108,6 +108,14 @@ async function createAuth() {
   return betterAuth({
     appName: "PizzaHub",
     baseURL,
+    // `baseURL` is trusted automatically. These entries keep local development
+    // and the deployed Vercel frontend valid for Better Auth's origin/CSRF
+    // checks without disabling validation.
+    trustedOrigins: [
+      "http://localhost:3000",
+      "http://127.0.0.1:3000",
+      "https://pizzahub-client-ashen.vercel.app",
+    ],
     secret,
     database: mongodbAdapter(db, { client }),
     emailAndPassword: {
@@ -137,6 +145,15 @@ async function createAuth() {
           input: false,
           returned: true,
         },
+        // Public sign-up intent only. The create hook maps this to the
+        // server-owned `role`; it is never persisted or used for authorization.
+        accountType: {
+          type: [...SIGNUP_ACCOUNT_TYPES],
+          required: false,
+          defaultValue: "customer",
+          input: true,
+          returned: false,
+        },
         // Server-owned block flag. Toggled only by trusted administrative code.
         isBlocked: {
           type: "boolean",
@@ -150,11 +167,27 @@ async function createAuth() {
     databaseHooks: {
       user: {
         create: {
-          before: async (user) => ({
-            // Public registration always creates customers; role escalation is
-            // impossible through Better Auth endpoints.
-            data: { ...user, role: "customer", isBlocked: false },
-          }),
+          before: async (user, context) => {
+            // The browser supplies only a bounded account-type request. The
+            // server maps it to a server-owned role; arbitrary role values and
+            // admin registration are impossible.
+            const requested =
+              context?.body && typeof context.body === "object"
+                ? (context.body as { accountType?: unknown }).accountType
+                : undefined
+            const accountType =
+              requested === "vendor" || user.accountType === "vendor"
+                ? "vendor"
+                : "customer"
+
+            const data: Record<string, unknown> = {
+              ...user,
+              role: accountType,
+              isBlocked: false,
+            }
+            delete data.accountType
+            return { data }
+          },
         },
         update: {
           before: async (user) => {
@@ -163,6 +196,7 @@ async function createAuth() {
             const safe: Record<string, unknown> = { ...user }
             delete safe.role
             delete safe.isBlocked
+            delete safe.accountType
             return { data: safe }
           },
         },

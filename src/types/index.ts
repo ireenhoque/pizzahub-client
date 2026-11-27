@@ -6,6 +6,14 @@ export const USER_ROLES = ["customer", "vendor", "admin"] as const
 
 export type UserRole = (typeof USER_ROLES)[number]
 
+/**
+ * Account types a visitor may select during public sign-up. Admin is
+ * intentionally excluded; admin roles are assigned only by trusted server code.
+ */
+export const SIGNUP_ACCOUNT_TYPES = ["customer", "vendor"] as const
+
+export type SignupAccountType = (typeof SIGNUP_ACCOUNT_TYPES)[number]
+
 /** One field-level validation issue from the Express error envelope. */
 export type ApiErrorDetail = {
   field: string

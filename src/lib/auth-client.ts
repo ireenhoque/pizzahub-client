@@ -3,7 +3,7 @@
 import { createAuthClient } from "better-auth/react"
 import { inferAdditionalFields, jwtClient } from "better-auth/client/plugins"
 
-import { USER_ROLES } from "@/types"
+import { SIGNUP_ACCOUNT_TYPES, USER_ROLES } from "@/types"
 
 // Browser auth client. Defaults to the same-origin `/api/auth` base URL, so
 // session cookies stay first-party and no CORS is involved.
@@ -22,6 +22,15 @@ export const authClient = createAuthClient({
           defaultValue: "customer",
           input: false,
           returned: true,
+        },
+        // Sign-up intent only, mirrored from the server auth schema so
+        // `signUp.email({ accountType })` is typed. Never returned in sessions.
+        accountType: {
+          type: [...SIGNUP_ACCOUNT_TYPES],
+          required: false,
+          defaultValue: "customer",
+          input: true,
+          returned: false,
         },
         isBlocked: {
           type: "boolean",

@@ -17,11 +17,71 @@ import {
 } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { api, ApiError } from "@/lib/api-client"
 import { authClient } from "@/lib/auth-client"
-import { dashboardPathForRole } from "@/lib/roles"
+import { dashboardPathForRole, toUserRole } from "@/lib/roles"
+import {
+  SIGNUP_ACCOUNT_TYPES,
+  USER_ROLES,
+  type ApiEnvelope,
+  type SignupAccountType,
+  type UserRole,
+} from "@/types"
 
 type AuthFormProps = {
   mode: "sign-in" | "sign-up"
+}
+
+type CurrentUserResponse = ApiEnvelope<{
+  user: {
+    role: UserRole
+    roles: UserRole[]
+    isBlocked: boolean
+  }
+}>
+
+const ROLE_LABELS: Record<UserRole, string> = {
+  customer: "Customer",
+  vendor: "Vendor",
+  admin: "Admin",
+}
+
+const ACCOUNT_TYPE_OPTIONS: Array<{
+  value: SignupAccountType
+  label: string
+}> = SIGNUP_ACCOUNT_TYPES.map((value) => ({
+  value,
+  label: ROLE_LABELS[value],
+}))
+
+const SIGN_IN_ROLE_OPTIONS: Array<{ value: UserRole; label: string }> =
+  USER_ROLES.map((value) => ({ value, label: ROLE_LABELS[value] }))
+
+async function fetchVerifiedRole(): Promise<UserRole> {
+  // Reuse the installed JWT plugin's supported token action. The JWT is never
+  // persisted; this is the same in-memory token flow used by AuthProvider.
+  const tokenResult = await authClient.token()
+
+  if (tokenResult.error || !tokenResult.data?.token) {
+    throw new Error("Could not retrieve an authentication token")
+  }
+
+  const response = await api.get<CurrentUserResponse>("/users/me", {
+    headers: { Authorization: `Bearer ${tokenResult.data.token}` },
+  })
+
+  if (response.data.user.isBlocked) {
+    throw new ApiError("Your account has been blocked", 403, "Forbidden")
+  }
+
+  return toUserRole(response.data.user.role ?? response.data.user.roles?.[0])
 }
 
 function destinationForRole(role: unknown): string {
@@ -33,6 +93,8 @@ export function AuthForm({ mode }: AuthFormProps) {
   const { signOut } = useAuth()
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [accountType, setAccountType] = useState<SignupAccountType>("customer")
+  const [signInRole, setSignInRole] = useState<UserRole>("customer")
 
   const isSignUp = mode === "sign-up"
 
@@ -71,7 +133,12 @@ export function AuthForm({ mode }: AuthFormProps) {
 
       if (isSignUp) {
         const name = String(formData.get("name") ?? "").trim()
-        const result = await authClient.signUp.email({ name, email, password })
+        const result = await authClient.signUp.email({
+          name,
+          email,
+          password,
+          accountType,
+        })
 
         if (result.error) {
           setError(result.error.message ?? "Could not create your account.")
@@ -97,8 +164,32 @@ export function AuthForm({ mode }: AuthFormProps) {
         return
       }
 
+      let verifiedRole: UserRole
+      try {
+        verifiedRole = await fetchVerifiedRole()
+      } catch (verificationError) {
+        await signOut()
+        if (
+          verificationError instanceof ApiError &&
+          verificationError.status === 403
+        ) {
+          setError("Your account has been blocked. Contact PizzaHub support.")
+        } else {
+          setError("Could not verify your account role. Please try again.")
+        }
+        return
+      }
+
+      if (verifiedRole !== signInRole) {
+        await signOut()
+        setError(
+          `This account is registered as ${ROLE_LABELS[verifiedRole]}. Select ${ROLE_LABELS[verifiedRole]} to sign in.`
+        )
+        return
+      }
+
       toast.success("Signed in")
-      router.push(destinationForRole(result.data?.user.role))
+      router.push(destinationForRole(verifiedRole))
       router.refresh()
     } finally {
       setIsSubmitting(false)
@@ -133,6 +224,34 @@ export function AuthForm({ mode }: AuthFormProps) {
             </div>
           ) : null}
 
+          {isSignUp ? (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="account-type">Account type</Label>
+              <Select
+                items={ACCOUNT_TYPE_OPTIONS}
+                value={accountType}
+                onValueChange={(value) =>
+                  setAccountType(value as SignupAccountType)
+                }
+              >
+                <SelectTrigger id="account-type" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ACCOUNT_TYPE_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                Vendors manage menu items. PizzaHub admins review submissions;
+                admin accounts are not available here.
+              </p>
+            </div>
+          ) : null}
+
           <div className="flex flex-col gap-2">
             <Label htmlFor="email">Email</Label>
             <Input
@@ -157,6 +276,32 @@ export function AuthForm({ mode }: AuthFormProps) {
               required
             />
           </div>
+
+          {!isSignUp ? (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="sign-in-role">Sign in as</Label>
+              <Select
+                items={SIGN_IN_ROLE_OPTIONS}
+                value={signInRole}
+                onValueChange={(value) => setSignInRole(value as UserRole)}
+              >
+                <SelectTrigger id="sign-in-role" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {SIGN_IN_ROLE_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                Choose the account type you registered with. Your role is
+                verified before any dashboard opens.
+              </p>
+            </div>
+          ) : null}
 
           {error ? (
             <p
